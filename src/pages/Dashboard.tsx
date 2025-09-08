@@ -1,50 +1,132 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Search, User, LogOut, Play, PlayCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import VideoPlayer from "@/components/VideoPlayer";
-import movie1 from "@/assets/movie1.jpg";
-import movie2 from "@/assets/movie2.jpg";
-import movie3 from "@/assets/movie3.jpg";
-import movie4 from "@/assets/movie4.jpg";
-import movie5 from "@/assets/movie5.jpg";
-import movie6 from "@/assets/movie6.jpg";
 import api from "@/lib/api";
+import type { Movie } from "@/lib/api"; // usa a interface já definida
 
-const movies = [];
+type MoviesResponse =
+  | {
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+      items: Movie[];
+    }
+  | Movie[];
+
+// Normaliza os campos vindos do backend para evitar tipos mistos
+function normalizeMovies(list: any[]): Movie[] {
+  return (list || []).map((m) => ({
+    id: m.id ?? m._id ?? undefined,
+    title: typeof m.title === "string" ? m.title : String(m.title ?? ""),
+    genre: typeof m.genre === "string" ? m.genre : String(m.genre ?? ""),
+    rating:
+      typeof m.rating === "number"
+        ? m.rating
+        : Number.isNaN(Number(m.rating))
+        ? 0
+        : Number(m.rating),
+    image: typeof m.image === "string" ? m.image : String(m.image ?? ""),
+    featured: Boolean(m.featured),
+    description:
+      typeof m.description === "string"
+        ? m.description
+        : String(m.description ?? ""),
+    year:
+      typeof m.year === "number"
+        ? m.year
+        : Number.isNaN(Number(m.year))
+        ? undefined
+        : Number(m.year),
+    trailerUrl:
+      typeof m.trailerUrl === "string"
+        ? m.trailerUrl
+        : String(m.trailerUrl ?? ""),
+  }));
+}
 
 const Dashboard = () => {
   const [searchTerm, setSearchTerm] = useState("");
-  const [movies, setMovies] = useState([])
+  const [movies, setMovies] = useState<Movie[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedTrailer, setSelectedTrailer] = useState<{
     url: string;
     title: string;
   } | null>(null);
   const navigate = useNavigate();
 
-  const featuredMovies = movies.filter((movie) => movie.featured);
-  const filteredMovies = movies.filter(
-    (movie) =>
-      movie.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      movie.genre.toLowerCase().includes(searchTerm.toLowerCase())
+  // Aplica token salvo (se houver)
+  useEffect(() => {
+    const saved = localStorage.getItem("token");
+    if (saved) {
+      api.defaults.headers.common.Authorization = `Bearer ${saved}`;
+    }
+  }, []);
+
+  const featuredMovies = useMemo(
+    () => movies.filter((m) => Boolean(m?.featured)),
+    [movies]
   );
 
-  const handleLogout = () => {
-    navigate("/");
-  };
+  async function fetchMovies(term?: string) {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const { data } = await api.get<MoviesResponse>("/movies", {
+        params: {
+          search: term && term.trim() ? term.trim() : undefined,
+          page: 1,
+          pageSize: 24,
+        },
+      });
 
-  async function getAllMovies() {
-    const movies = await api.get("/movies");
-
-    setMovies(movies.data);
-    console.log(movies.data);
+      const rawList = Array.isArray(data) ? data : data.items;
+      const list = normalizeMovies(rawList ?? []);
+      setMovies(list);
+    } catch (err: any) {
+      if (err?.response?.status === 401) {
+        // sem autorização: volta pro login
+        navigate("/");
+        return;
+      }
+      console.error("Erro ao carregar filmes:", err);
+      setErrorMsg(
+        err?.response?.data?.error ||
+          err?.message ||
+          "Erro ao carregar filmes. Tente novamente."
+      );
+      setMovies([]); // mantém estado consistente
+    } finally {
+      setIsLoading(false);
+    }
   }
 
+  // Carregar inicialmente
   useEffect(() => {
-    getAllMovies();
+    fetchMovies();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Buscar no servidor quando o usuário digitar (debounce leve)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      fetchMovies(searchTerm);
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchTerm]);
+
+  const handleLogout = () => {
+    // opcional: limpar token
+    // localStorage.removeItem("token");
+    // delete api.defaults.headers.common.Authorization;
+    navigate("/");
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -81,21 +163,24 @@ const Dashboard = () => {
 
       <main className="container mx-auto px-4 py-8">
         {/* Hero Section */}
-        {!searchTerm && (
+        {!searchTerm && featuredMovies.length > 0 && (
           <section className="mb-12">
             <div className="relative rounded-lg overflow-hidden bg-gradient-card shadow-card">
               <div className="absolute inset-0 bg-gradient-to-r from-background/80 to-background/20 z-10" />
               <img
-                src={featuredMovies[0]?.image}
+                src={featuredMovies[0]?.image || "/placeholder.svg"}
                 alt="Filme em destaque"
                 className="w-full h-96 object-cover"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = "/placeholder.svg";
+                }}
               />
               <div className="absolute bottom-0 left-0 p-8 z-20">
                 <h2 className="text-4xl font-bold mb-2">
-                  {featuredMovies[0]?.title}
+                  {featuredMovies[0]?.title || "Título indisponível"}
                 </h2>
                 <p className="text-lg text-muted-foreground mb-4">
-                  {featuredMovies[0]?.genre}
+                  {featuredMovies[0]?.genre || "Gênero"}
                 </p>
                 <div className="flex gap-4">
                   <Button variant="netflix" size="lg">
@@ -111,6 +196,13 @@ const Dashboard = () => {
           </section>
         )}
 
+        {/* Feedback de erro */}
+        {errorMsg && (
+          <div className="mb-6 text-sm text-red-500 border border-red-500/30 rounded p-3 bg-red-500/5">
+            {errorMsg}
+          </div>
+        )}
+
         {/* Movies Grid */}
         <section>
           <h3 className="text-2xl font-bold mb-6">
@@ -119,10 +211,15 @@ const Dashboard = () => {
               : "Catálogo de Filmes"}
           </h3>
 
-          {filteredMovies.length === 0 ? (
+          {isLoading ? (
+            <div className="text-center py-12">
+              <p className="text-muted-foreground">Carregando filmes…</p>
+            </div>
+          ) : movies.length === 0 ? (
             <div className="text-center py-12">
               <p className="text-xl text-muted-foreground mb-4">
-                Nenhum filme encontrado para "{searchTerm}"
+                Nenhum filme encontrado
+                {searchTerm ? ` para "${searchTerm}"` : ""}
               </p>
               <Button
                 variant="netflix-outline"
@@ -133,16 +230,19 @@ const Dashboard = () => {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-              {filteredMovies.map((movie) => (
+              {movies.map((movie) => (
                 <Card
-                  key={movie.id}
+                  key={String(movie.id)}
                   className="group hover:scale-105 transition-all duration-300 bg-card border-border hover:shadow-netflix cursor-pointer overflow-hidden"
                 >
                   <div className="relative">
                     <img
-                      src={movie.image}
-                      alt={movie.title}
+                      src={movie.image || "/placeholder.svg"}
+                      alt={movie.title || "Filme"}
                       className="w-full h-64 object-cover group-hover:brightness-110 transition-all duration-300"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = "/placeholder.svg";
+                      }}
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                     <div className="absolute bottom-4 left-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex gap-2">
@@ -150,7 +250,7 @@ const Dashboard = () => {
                         <Play className="mr-2 h-4 w-4" />
                         Assistir
                       </Button>
-                      {movie.trailerUrl && (
+                      {movie.trailerUrl ? (
                         <Button
                           variant="netflix-outline"
                           size="sm"
@@ -158,30 +258,30 @@ const Dashboard = () => {
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedTrailer({
-                              url: movie.trailerUrl!,
-                              title: movie.title,
+                              url: movie.trailerUrl || "",
+                              title: movie.title || "Trailer",
                             });
                           }}
                         >
                           <PlayCircle className="mr-2 h-4 w-4" />
                           Trailer
                         </Button>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                   <CardContent className="p-4">
                     <h4 className="font-semibold text-lg mb-1">
-                      {movie.title}
+                      {movie.title || "Sem título"}
                     </h4>
                     <p className="text-muted-foreground text-sm mb-2">
-                      {movie.genre}
+                      {movie.genre || "—"}
                     </p>
                     <div className="flex items-center justify-between">
                       <span className="text-primary font-medium">
-                        ★ {movie.rating}
+                        ★ {movie.rating ?? 0}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        2024
+                        {movie.year ?? "—"}
                       </span>
                     </div>
                   </CardContent>

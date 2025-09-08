@@ -43,15 +43,16 @@ const Register = () => {
     }
 
     try {
-      const response = await fetch("http://localhost:3000/api/users", {
+      const response = await fetch("http://localhost:3000/register", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          username: name,
+          name: name,
+          email: email,
           password: password,
-          role: "user", // or allow user to choose if needed
+          role: "admin", // or allow user to choose if needed
         }),
       });
 

@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
+import {api} from '@/lib/api'
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -13,28 +14,49 @@ const Login = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
+const handleLogin = async (e: React.FormEvent) => {
+  e.preventDefault();
+  setIsLoading(true);
 
-    // Simulando login
-    setTimeout(() => {
-      if (email && password) {
-        toast({
-          title: "Login realizado com sucesso!",
-          description: "Bem-vindo de volta ao Digitalflix",
-        });
-        navigate("/dashboard");
-      } else {
-        toast({
-          title: "Erro no login",
-          description: "Por favor, preencha todos os campos",
-          variant: "destructive",
-        });
-      }
+  try {
+    if (!email || !password) {
+      toast({
+        title: "Erro no login",
+        description: "Por favor, preencha todos os campos",
+        variant: "destructive",
+      });
       setIsLoading(false);
-    }, 1000);
-  };
+      return;
+    }
+
+    // Chamada ao backend (rota /login)
+    const response = await api.post("/login", {
+      email,
+      password,
+    });
+
+    // Aqui você pode salvar o token retornado (se o backend enviar)
+    if (response.data?.token) {
+      localStorage.setItem("token", response.data.token);
+    }
+
+    toast({
+      title: "Login realizado com sucesso!",
+      description: "Bem-vindo de volta ao Digitalflix",
+    });
+    navigate("/dashboard");
+  } catch (error: any) {
+    toast({
+      title: "Erro no login",
+      description:
+        error.response?.data?.message || "Verifique suas credenciais",
+      variant: "destructive",
+    });
+  } finally {
+    setIsLoading(false);
+  }
+};
+
 
   return (
     <div className="min-h-screen bg-gradient-hero flex items-center justify-center p-4">
